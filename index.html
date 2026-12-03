@@ -78,14 +78,6 @@
     .drag-over-card {
       border-top: 3px solid #2563eb !important;
     }
-    .flick-ready-up {
-      border-top: 3px solid #2563eb !important;
-      background-color: #eff6ff !important;
-    }
-    .flick-ready-down {
-      border-bottom: 3px solid #2563eb !important;
-      background-color: #eff6ff !important;
-    }
     /* 配送ルートカード・行先行の折り返し防止と読みやすい最小幅確保 */
     .routes-grid {
       display: grid;
@@ -2001,7 +1993,6 @@
     let pendingDeleteMasterIndex = null;
     let draggedIndex = null;
     let targetInsertIndex = null;
-    let flickState = null; // { index, startX, startY, currentX, currentY, deltaX, deltaY, direction, triggered }
     let cachedCustomDriverList = [];
     let pendingDeleteDriverIndex = null;
     let editingItemId = null;
@@ -5260,10 +5251,6 @@
             ondragleave="handleDragLeave(event)"
             ondrop="handleDrop(event, ${idx})"
             ondragend="handleDragEnd(event)"
-            ontouchstart="handleCardTouchStart(event, ${idx})"
-            ontouchmove="handleCardTouchMove(event, ${idx})"
-            ontouchend="handleCardTouchEnd(event, ${idx})"
-            ontouchcancel="handleCardTouchCancel(event)"
           >
             <!-- 上段: 順番・コード・得意先名・上下移動 -->
             <div class="flex items-start justify-between gap-2">
@@ -5415,105 +5402,6 @@
       renderList();
       persistData();
       showPasteToast(delta < 0 ? `⬆️ ${target + 1}番目に移動しました` : `⬇️ ${target + 1}番目に移動しました`);
-    };
-
-    // カードの上下フリック（スワイプ）で順番を入れ替える処理
-    function clearFlickVisuals(cardEl) {
-      if (!cardEl) return;
-      cardEl.style.transform = "";
-      cardEl.style.transition = "";
-      cardEl.style.zIndex = "";
-      cardEl.classList.remove("flick-ready-up", "flick-ready-down", "shadow-lg");
-    }
-
-    window.handleCardTouchStart = function(e, idx) {
-      if (!e.touches || e.touches.length !== 1) return;
-      if (e.target.closest("button, a, input, textarea, select")) {
-        flickState = null;
-        return;
-      }
-      const items = getCurrentSlotItems();
-      if (!items[idx]) return;
-
-      const touch = e.touches[0];
-      const cardEl = e.currentTarget;
-      clearFlickVisuals(cardEl);
-
-      flickState = {
-        index: idx,
-        startX: touch.clientX,
-        startY: touch.clientY,
-        currentX: touch.clientX,
-        currentY: touch.clientY,
-        deltaX: 0,
-        deltaY: 0,
-        direction: null,
-        cardEl
-      };
-    };
-
-    window.handleCardTouchMove = function(e, idx) {
-      if (!flickState || flickState.index !== idx || !e.touches || e.touches.length !== 1) return;
-      const touch = e.touches[0];
-      const dx = touch.clientX - flickState.startX;
-      const dy = touch.clientY - flickState.startY;
-      flickState.currentX = touch.clientX;
-      flickState.currentY = touch.clientY;
-      flickState.deltaX = dx;
-      flickState.deltaY = dy;
-
-      const items = getCurrentSlotItems();
-      const canMoveUp = idx > 0;
-      const canMoveDown = idx < items.length - 1;
-      const absX = Math.abs(dx);
-      const absY = Math.abs(dy);
-
-      if (absY > 14 && absY > absX * 1.25) {
-        if (dy < 0 && canMoveUp) {
-          flickState.direction = -1;
-        } else if (dy > 0 && canMoveDown) {
-          flickState.direction = 1;
-        } else {
-          flickState.direction = null;
-        }
-
-        if (e.cancelable) e.preventDefault();
-
-        const clampedY = Math.max(-72, Math.min(72, dy));
-        const cardEl = flickState.cardEl || e.currentTarget;
-        cardEl.style.transition = "none";
-        cardEl.style.zIndex = "20";
-        cardEl.style.transform = `translateY(${clampedY}px) scale(0.99)`;
-        cardEl.classList.add("shadow-lg");
-        cardEl.classList.toggle("flick-ready-up", Math.abs(dy) >= 36 && flickState.direction === -1);
-        cardEl.classList.toggle("flick-ready-down", Math.abs(dy) >= 36 && flickState.direction === 1);
-      }
-    };
-
-    window.handleCardTouchEnd = function(e, idx) {
-      if (!flickState || flickState.index !== idx) return;
-      const state = flickState;
-      flickState = null;
-
-      const cardEl = state.cardEl || e.currentTarget;
-      clearFlickVisuals(cardEl);
-
-      const absX = Math.abs(state.deltaX);
-      const absY = Math.abs(state.deltaY);
-      const flickThreshold = 36;
-
-      if (absY >= flickThreshold && absY > absX * 1.25 && state.direction) {
-        window.moveItem(idx, state.direction);
-      }
-    };
-
-    window.handleCardTouchCancel = function(e) {
-      if (flickState && flickState.cardEl) {
-        clearFlickVisuals(flickState.cardEl);
-      } else if (e && e.currentTarget) {
-        clearFlickVisuals(e.currentTarget);
-      }
-      flickState = null;
     };
 
     window.deleteDeliveryItem = function(itemId) {
