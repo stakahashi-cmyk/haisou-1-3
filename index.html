@@ -147,6 +147,7 @@
       #photoPreviewModal,
       #photoDeleteConfirmModal,
       #itemEditModal,
+      #completionTimeModal,
       #shareModal,
       #reportModal,
       #customerMasterModal,
@@ -697,11 +698,55 @@
     </div>
   </div>
 
+  <!-- ==================== 完了時間クイック変更モーダル ==================== -->
+  <div id="completionTimeModal" class="hidden print:hidden fixed inset-0 z-[65] modal-backdrop flex items-center justify-center p-4" onclick="closeCompletionTimeModal()">
+    <div class="bg-white rounded-2xl w-full max-w-xs p-4 shadow-2xl flex flex-col gap-3 border border-slate-200" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-base shrink-0">🕒</span>
+          <span class="font-black text-sm text-slate-900 truncate">完了時間の変更</span>
+        </div>
+        <button type="button" onclick="closeCompletionTimeModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1">✕</button>
+      </div>
+
+      <div id="completionTimeTargetLabel" class="text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 truncate"></div>
+
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="quickCompletionTimeInput" class="text-[11px] font-bold text-slate-600">完了時刻（HH:MM）</label>
+          <button type="button" onclick="stampQuickCompletionNow()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[10px] font-black transition-all">
+            🕒 現在時刻
+          </button>
+        </div>
+        <input
+          type="time"
+          id="quickCompletionTimeInput"
+          class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+        <span class="text-[10px] text-slate-400">未完了の行先に時刻を設定した場合は完了扱いになります</span>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="clearQuickCompletionTime()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all">
+          クリア
+        </button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="closeCompletionTimeModal()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all">
+            取消
+          </button>
+          <button type="button" onclick="saveQuickCompletionTime()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-sm transition-all">
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 行先メモ・詳細編集モーダル ==================== -->
   <div id="itemEditModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4" onclick="closeItemEditModal()">
     <div class="bg-white rounded-2xl w-full max-w-sm p-4 shadow-2xl flex flex-col gap-3 border border-slate-200" onclick="event.stopPropagation()">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <span class="font-bold text-sm text-slate-800">✏️ 行先コード・メモの編集</span>
+        <span class="font-bold text-sm text-slate-800">✏️ 行先コード・メモ・完了時間の編集</span>
         <button type="button" onclick="closeItemEditModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1">✕</button>
       </div>
       <div class="flex flex-col gap-2.5">
@@ -714,6 +759,24 @@
             <label class="text-[11px] font-bold text-slate-500">得意先・行先名</label>
             <input type="text" id="editItemNameInput" class="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold focus:outline-none focus:ring-2 focus:ring-blue-500">
           </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <label for="editItemCompletedAtInput" class="text-[11px] font-bold text-slate-500">完了時間（HH:MM）</label>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="stampEditModalNow()" class="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[10px] font-bold">
+                現在時刻
+              </button>
+              <button type="button" onclick="clearEditModalCompletedAt()" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-[10px] font-bold">
+                クリア
+              </button>
+            </div>
+          </div>
+          <input
+            type="time"
+            id="editItemCompletedAtInput"
+            class="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
         </div>
         <div>
           <label class="text-[11px] font-bold text-slate-500">現場名・置き配場所・メモ</label>
@@ -1742,6 +1805,18 @@
       return `${String(jst.getHours()).padStart(2, "0")}:${String(jst.getMinutes()).padStart(2, "0")}`;
     }
 
+    // 時刻文字列を HH:MM 形式に正規化（不正値の場合は空文字を返す）
+    function normalizeHhmmTime(raw) {
+      const s = String(raw ?? "").normalize("NFKC").trim();
+      if (!s) return "";
+      const m = s.match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return "";
+      const h = parseInt(m[1], 10);
+      const min = parseInt(m[2], 10);
+      if (isNaN(h) || isNaN(min) || h < 0 || h > 23 || min < 0 || min > 59) return "";
+      return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+    }
+
     // HTMLエスケープ
     function escapeHtml(str) {
       return String(str ?? "")
@@ -1930,6 +2005,7 @@
     let cachedCustomDriverList = [];
     let pendingDeleteDriverIndex = null;
     let editingItemId = null;
+    let editingCompletionTimeItemId = null;
     let pendingPhotoAction = null;
     let pendingPhotoDeleteTarget = null;
 
@@ -2062,7 +2138,6 @@
         executeForcedInactivityLogout();
         return;
       }
-      // 頻繁な mousemove / scroll での過剰なストレージ書き込みを抑えつつタイマーを更新
       if (now - lastActivityRecordedAt >= 1000) {
         resetInactivityTimer(now);
       }
@@ -3055,7 +3130,6 @@
       if (codeInput) codeInput.value = officeCode;
       updateLoginOfficePreview();
 
-      // 再ログイン時は前の営業所の検索条件をリセットし、全営業所表示状態にする
       resetRoutesOfficeFilterInputs("all");
       appState.driverName = "";
 
@@ -4418,6 +4492,115 @@
       appState.deliveriesByDate[key] = sanitizeSlotItemsList(items);
     }
 
+    // ==================== 完了時間の変更・反映共通ロジック ====================
+    function applyItemCompletionTimeChange(itemId, rawTimeInput) {
+      if (!appState.driverName) return false;
+      const items = getCurrentSlotItems();
+      const idx = items.findIndex(i => String(i.id) === String(itemId));
+      if (idx === -1) return false;
+
+      const item = items[idx];
+      const trimmedRaw = String(rawTimeInput ?? "").trim();
+      const normalized = normalizeHhmmTime(trimmedRaw);
+
+      if (trimmedRaw && !normalized) {
+        showPasteToast("⚠️ 時刻は HH:MM 形式で入力してください");
+        return false;
+      }
+
+      if (normalized) {
+        item.completed = true;
+        item.completedAt = normalized;
+        item._manualAdded = true;
+      } else {
+        item.completedAt = "";
+      }
+
+      setCurrentSlotItems(items);
+      renderList();
+      updateProgressBar();
+
+      const updatedItem = getCurrentSlotItems().find(i => String(i.id) === String(itemId));
+      if (updatedItem) {
+        syncItemPhotosToCloud(updatedItem, appState.selectedDate, appState.timeSlot, appState.driverName);
+      }
+      if (window.LiveSync && typeof window.LiveSync.publishDriverRoute === "function") {
+        window.LiveSync.publishDriverRoute(buildPublicDriverRouteRecord(appState.selectedDate, appState.driverName));
+      }
+      persistData();
+
+      if (normalized) {
+        showPasteToast(`🕒 完了時間を ${normalized} に変更しました`);
+      } else {
+        showPasteToast("↩️ 完了時間をクリアしました");
+      }
+      return true;
+    }
+
+    window.openCompletionTimeModal = function(itemId) {
+      if (!appState.driverName) return;
+      const items = getCurrentSlotItems();
+      const item = items.find(i => String(i.id) === String(itemId));
+      if (!item) return;
+
+      editingCompletionTimeItemId = String(item.id);
+      const modal = document.getElementById("completionTimeModal");
+      const labelEl = document.getElementById("completionTimeTargetLabel");
+      const inputEl = document.getElementById("quickCompletionTimeInput");
+
+      if (labelEl) {
+        const codeStr = item.displayCode || item.code || "";
+        labelEl.textContent = `${codeStr ? `[${codeStr}] ` : ""}${item.name || "名称未設定"}`;
+      }
+      if (inputEl) {
+        const currentNorm = normalizeHhmmTime(item.completedAt || "");
+        inputEl.value = currentNorm || getJapanNowHHMM();
+      }
+
+      if (modal) {
+        modal.classList.remove("hidden");
+        bindZoomPreventionToInputs(modal);
+        setTimeout(() => {
+          if (inputEl) inputEl.focus();
+        }, 60);
+      }
+    };
+
+    window.closeCompletionTimeModal = function() {
+      editingCompletionTimeItemId = null;
+      const inputEl = document.getElementById("quickCompletionTimeInput");
+      if (inputEl) inputEl.blur();
+      const modal = document.getElementById("completionTimeModal");
+      if (modal) modal.classList.add("hidden");
+      resetMobileZoomScale();
+    };
+
+    window.stampQuickCompletionNow = function() {
+      const inputEl = document.getElementById("quickCompletionTimeInput");
+      if (inputEl) {
+        inputEl.value = getJapanNowHHMM();
+        inputEl.focus();
+      }
+    };
+
+    window.clearQuickCompletionTime = function() {
+      if (!editingCompletionTimeItemId) return;
+      const targetId = editingCompletionTimeItemId;
+      closeCompletionTimeModal();
+      applyItemCompletionTimeChange(targetId, "");
+    };
+
+    window.saveQuickCompletionTime = function() {
+      if (!editingCompletionTimeItemId) return;
+      const targetId = editingCompletionTimeItemId;
+      const inputEl = document.getElementById("quickCompletionTimeInput");
+      const val = inputEl ? inputEl.value : "";
+      const ok = applyItemCompletionTimeChange(targetId, val);
+      if (ok) {
+        closeCompletionTimeModal();
+      }
+    };
+
     // ==================== UI描画（配達入力タブ） ====================
     function updateSlotButtons() {
       const btnAM = document.getElementById("btnSlotAM");
@@ -5058,6 +5241,8 @@
         const photoCount = photos.length > 0 ? photos.length : (item.photoCount || 0);
         const isNext = idx === nextActiveIdx;
         const mapQuery = encodeURIComponent(item.address ? `${item.address} ${item.name}` : item.name);
+        const showTimeBadge = !!(item.completedAt || item.completed);
+        const timeLabelText = item.completedAt ? `完了 ${item.completedAt}` : "完了時間設定";
 
         return `
           <div
@@ -5098,7 +5283,17 @@
                     ${isNext ? `<span class="text-[10px] font-black bg-blue-600 text-white px-1.5 py-0.5 rounded">🚚 向かい先</span>` : ""}
                     ${item.displayCode ? `<span class="font-mono text-[11px] font-bold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">${escapeHtml(item.displayCode)}</span>` : ""}
                     ${item.isDropOff ? `<span class="text-[10px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">📦 置き配</span>` : ""}
-                    ${item.completedAt ? `<span class="text-[10px] font-bold text-emerald-700">完了 ${escapeHtml(item.completedAt)}</span>` : ""}
+                    ${showTimeBadge ? `
+                      <button
+                        type="button"
+                        onclick="openCompletionTimeModal('${escapeHtml(item.id)}')"
+                        class="inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-100/80 hover:bg-emerald-200/80 active:scale-95 border border-emerald-300/80 px-1.5 py-0.5 rounded-md transition-all cursor-pointer"
+                        title="タップして完了時間を変更"
+                      >
+                        <span>${escapeHtml(timeLabelText)}</span>
+                        <span class="text-[9px] opacity-80">🕒</span>
+                      </button>
+                    ` : ""}
                   </div>
                   <div class="font-black text-sm text-slate-900 break-words mt-0.5 ${item.completed ? "line-through text-slate-500" : ""}">
                     ${escapeHtml(item.name)}
@@ -5273,7 +5468,6 @@
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
 
-      // 明確な縦方向フリックのみカード追従＆移動先インジケーターを表示
       if (absY > 14 && absY > absX * 1.25) {
         if (dy < 0 && canMoveUp) {
           flickState.direction = -1;
@@ -5459,16 +5653,18 @@
       }
     };
 
-    // ==================== メモ編集モーダル ====================
+    // ==================== メモ・完了時間編集モーダル ====================
     window.openItemEditModal = function(itemId) {
       const items = getCurrentSlotItems();
       const item = items.find(i => String(i.id) === String(itemId));
       if (!item) return;
       editingItemId = String(item.id);
       const codeInput = document.getElementById("editItemCodeInput");
+      const completedAtInput = document.getElementById("editItemCompletedAtInput");
       const saveMasterCheck = document.getElementById("editItemSaveToMasterCheck");
       if (codeInput) codeInput.value = item.displayCode || item.code || "";
       document.getElementById("editItemNameInput").value = item.name || "";
+      if (completedAtInput) completedAtInput.value = normalizeHhmmTime(item.completedAt || "");
       document.getElementById("editItemMemoInput").value = item.memo || "";
       document.getElementById("editItemAddressInput").value = item.address || "";
       if (saveMasterCheck) saveMasterCheck.checked = false;
@@ -5476,6 +5672,21 @@
       if (modal) {
         modal.classList.remove("hidden");
         bindZoomPreventionToInputs(modal);
+      }
+    };
+
+    window.stampEditModalNow = function() {
+      const completedAtInput = document.getElementById("editItemCompletedAtInput");
+      if (completedAtInput) {
+        completedAtInput.value = getJapanNowHHMM();
+        completedAtInput.focus();
+      }
+    };
+
+    window.clearEditModalCompletedAt = function() {
+      const completedAtInput = document.getElementById("editItemCompletedAtInput");
+      if (completedAtInput) {
+        completedAtInput.value = "";
       }
     };
 
@@ -5492,13 +5703,28 @@
       const item = items.find(i => String(i.id) === String(editingItemId));
       if (item) {
         const codeInput = document.getElementById("editItemCodeInput");
+        const completedAtInput = document.getElementById("editItemCompletedAtInput");
         const saveMasterCheck = document.getElementById("editItemSaveToMasterCheck");
         const newCode = String(codeInput ? codeInput.value : "").normalize("NFKC").trim();
         const newName = String(document.getElementById("editItemNameInput").value || "").trim();
+        const rawTime = completedAtInput ? String(completedAtInput.value || "").trim() : "";
+        const normTime = normalizeHhmmTime(rawTime);
+
+        if (rawTime && !normTime) {
+          showPasteToast("⚠️ 時刻は HH:MM 形式で入力してください");
+          if (completedAtInput) completedAtInput.focus();
+          return;
+        }
 
         item.code = newCode;
         item.displayCode = newCode;
         if (newName) item.name = newName;
+        if (normTime) {
+          item.completed = true;
+          item.completedAt = normTime;
+        } else {
+          item.completedAt = "";
+        }
         item.memo = String(document.getElementById("editItemMemoInput").value || "").trim();
         item.address = String(document.getElementById("editItemAddressInput").value || "").trim();
         item._manualAdded = true;
@@ -5509,7 +5735,11 @@
         }
 
         syncItemPhotosToCloud(item, appState.selectedDate, appState.timeSlot, appState.driverName);
+        if (window.LiveSync && typeof window.LiveSync.publishDriverRoute === "function") {
+          window.LiveSync.publishDriverRoute(buildPublicDriverRouteRecord(appState.selectedDate, appState.driverName));
+        }
         renderList();
+        updateProgressBar();
         persistData();
         showPasteToast(saveMasterCheck && saveMasterCheck.checked ? "✅ 行先を更新し得意先マスタにも登録しました" : "✏️ 行先情報を更新しました");
       }
@@ -6194,7 +6424,7 @@
             </div>
             <div class="shrink-0 text-right whitespace-nowrap pt-0.5">
               ${st.completed
-                ? `<span class="text-[10px] font-bold text-emerald-700">${st.isDropOff ? "📦 置き配完了" : "✅ 完了"}</span>`
+                ? `<span class="text-[10px] font-bold text-emerald-700">${st.isDropOff ? "📦 置き配完了" : "✅ 完了"}${st.completedAt ? ` ${escapeHtml(st.completedAt)}` : ""}</span>`
                 : isCurrent
                   ? `<span class="text-[10px] font-black text-blue-600">🚚 向かい中</span>`
                   : `<span class="text-[10px] text-slate-400">未配達</span>`
@@ -6280,7 +6510,7 @@
             ${lastCompleted ? `
               <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
                 <span class="truncate">✅ 完了済: <strong>${escapeHtml(lastCompleted.name)}</strong></span>
-                <span class="font-bold text-emerald-700 shrink-0 whitespace-nowrap">${lastCompleted.isDropOff ? "置き配完了" : "完了"}</span>
+                <span class="font-bold text-emerald-700 shrink-0 whitespace-nowrap">${lastCompleted.isDropOff ? "置き配完了" : "完了"}${lastCompleted.completedAt ? ` ${escapeHtml(lastCompleted.completedAt)}` : ""}</span>
               </div>
             ` : ""}
 
@@ -6796,7 +7026,7 @@
 
       const formatLines = (arr) => arr.length === 0
         ? "  (なし)"
-        : arr.map((it, i) => `  ${i + 1}. ${it.completed ? (it.isDropOff ? "[置き配済]" : "[完了]") : "[未]"} ${it.displayCode ? it.displayCode + " " : ""}${it.name}${it.memo ? " (" + it.memo + ")" : ""}`).join("\n");
+        : arr.map((it, i) => `  ${i + 1}. ${it.completed ? (it.isDropOff ? "[置き配済]" : `[完了${it.completedAt ? " " + it.completedAt : ""}]`) : "[未]"} ${it.displayCode ? it.displayCode + " " : ""}${it.name}${it.memo ? " (" + it.memo + ")" : ""}`).join("\n");
 
       return [
         "🚚 配送ルート連絡",
@@ -6953,13 +7183,17 @@
           ? `<div class="flex flex-wrap gap-1 mt-1">${photos.map(p => `<img src="${p.dataUrl}" alt="${escapeHtml(it.name)} 写真" class="print-photo-thumb w-12 h-12 object-cover rounded border border-slate-300">`).join("")}</div>`
           : `<span class="text-slate-400 text-[10px]">-</span>`;
 
+        const statusText = it.completed
+          ? `${it.isDropOff ? "置き配完了" : "完了"}${it.completedAt ? ` (${it.completedAt})` : ""}`
+          : "未完了";
+
         return `
           <tr>
             <td>${escapeHtml(seq)}</td>
             <td>${escapeHtml(it.displayCode || "")}</td>
             <td><strong>${escapeHtml(it.name)}</strong></td>
             <td>${escapeHtml(it.memo || "")}</td>
-            <td>${it.completed ? (it.isDropOff ? "置き配完了" : "完了") : "未完了"}</td>
+            <td>${escapeHtml(statusText)}</td>
             <td>${photosHtml}</td>
           </tr>
         `;
@@ -7351,7 +7585,9 @@
           const codeStr = String(it.displayCode || it.code || "");
           const nameStr = String(it.name || "");
           const memoStr = String(it.memo || "");
-          const statusStr = it.completed ? (it.isDropOff ? "置き配完了" : "完了") : "未完了";
+          const statusStr = it.completed
+            ? `${it.isDropOff ? "置き配完了" : "完了"}${it.completedAt ? ` ${it.completedAt}` : ""}`
+            : "未完了";
           const photos = getItemPhotosForReport(it, dateStr, slot, drv);
           const photoLabel = photos.length > 0 ? `${photos.length}枚(次頁)` : "-";
 
@@ -7684,7 +7920,6 @@
       let handedOffToMobileShare = false;
       const isMobileOrIos = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
 
-      // スマホ（特にiOS Safariやアプリ内ブラウザ）では a.download が無視されることがあるため Web Share API を優先試行
       if (isMobileOrIos && navigator.share && typeof navigator.canShare === "function") {
         try {
           if (navigator.canShare({ files: [pdfFile] })) {
@@ -7714,7 +7949,6 @@
           document.body.removeChild(a);
         } catch (e) {}
 
-        // スマホ環境では別タブ/プレビュー表示も併用して保存・共有できるようにフォールバック
         if (isMobileOrIos) {
           try {
             const win = window.open(url, "_blank", "noopener,noreferrer");
@@ -7852,6 +8086,7 @@
       const routesOfficeFilter = document.getElementById("routesOfficeFilter");
       const routesOfficeSearchInput = document.getElementById("routesOfficeSearchInput");
       const customDriverInput = document.getElementById("customDriverInput");
+      const quickCompletionTimeInput = document.getElementById("quickCompletionTimeInput");
       const camInput = document.getElementById("hiddenCameraInput");
       const albInput = document.getElementById("hiddenAlbumInput");
       const reportMonthPicker = document.getElementById("reportMonthPicker");
@@ -7860,6 +8095,16 @@
       const masterAddrInput = document.getElementById("masterAddrInput");
       const loginOfficeCodeInput = document.getElementById("loginOfficeCodeInput");
       const loginPasswordInput = document.getElementById("loginPasswordInput");
+
+      if (quickCompletionTimeInput) {
+        quickCompletionTimeInput.addEventListener("keydown", (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            saveQuickCompletionTime();
+          }
+        });
+      }
 
       if (loginOfficeCodeInput) {
         loginOfficeCodeInput.addEventListener("input", () => {
