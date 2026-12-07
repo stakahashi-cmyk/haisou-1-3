@@ -380,15 +380,22 @@
           <div id="searchDropdown" class="hidden absolute left-0 right-0 top-full mt-1 z-40 bg-white border border-slate-300 rounded-2xl shadow-xl max-h-72 overflow-y-auto divide-y divide-slate-100"></div>
         </div>
 
-        <!-- 出発時刻 ＆ 走行メーター欄 -->
+        <!-- 出発時刻（打刻＋直接修正対応） ＆ 走行メーター欄 -->
         <div id="slotHeaderInfo" class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-col gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5">
-              <span id="slotDepartureLabel" class="text-xs font-bold text-slate-700">出発時間: --:--</span>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+              <label for="departureTimeInput" id="slotDepartureLabel" class="text-xs font-bold text-slate-700 shrink-0">出発時間:</label>
+              <input
+                type="time"
+                id="departureTimeInput"
+                aria-label="出発時間の修正"
+                title="タップして出発時間を直接修正できます"
+                class="bg-white border border-slate-300 rounded-lg px-2 py-1 font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+              >
             </div>
-            <div class="flex items-center gap-1">
-              <button type="button" onclick="recordDepartureNow()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-[11px] font-bold shadow-sm transition-all">
-                🚀 出発打刻
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="btnDepartureNowStamp" onclick="recordDepartureNow()" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white rounded-xl text-[11px] font-bold shadow-sm transition-all">
+                🚀 現在時刻打刻
               </button>
               <button type="button" id="btnClearDeparture" onclick="clearDepartureTime()" class="hidden px-2 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-600 rounded-xl text-[10px] font-bold">
                 取消
@@ -1881,7 +1888,6 @@
     // 担当者選択時に強制挿入されてしまう「ヤマト電機」等の自動混入を除外する
     function isAutoInjectedYamatoItem(item) {
       if (!item || typeof item !== "object") return false;
-      // 手動で追加・登録された行先（_manualAdded: true や completedAt あり）は絶対に除外しない
       if (item._manualAdded === true || item.completedAt) return false;
       const code = String(item.displayCode || item.code || "").trim();
       const name = normalizeSearchText(item.name || "");
@@ -1946,7 +1952,7 @@
       });
     }
 
-    // 画面幅に応じた自動スケール／レイアウト最適化（iPhone SE等の小型〜大型スマホ対応）
+    // 画面幅に応じた自動スケール／レイアウト最適化
     function applyResponsiveScreenScale() {
       const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
       const mainEl = document.getElementById("mainAppContainer");
@@ -1962,7 +1968,7 @@
       document.body.classList.toggle("is-wide-phone", vw >= 414 && vw < 768);
     }
 
-    // 画面の縦向きロック（対応端末・ブラウザ向け）
+    // 画面の縦向きロック
     function lockPortraitOrientation() {
       try {
         if (screen.orientation && typeof screen.orientation.lock === "function") {
@@ -2017,9 +2023,9 @@
     let activePhotoSearchContext = null;
 
     // ==================== 45分無操作自動強制ログアウト機能 ====================
-    const INACTIVITY_LOGOUT_MS = 45 * 60 * 1000; // 45分（2,700,000ミリ秒）
+    const INACTIVITY_LOGOUT_MS = 45 * 60 * 1000;
     const INACTIVITY_LAST_ACTIVITY_KEY = "delivery_last_activity_ts_v1";
-    const INACTIVITY_CHECK_INTERVAL_MS = 15 * 1000; // 15秒ごとに経過時間を確認
+    const INACTIVITY_CHECK_INTERVAL_MS = 15 * 1000;
     let inactivityLogoutTimer = null;
     let inactivityWatchInterval = null;
     let lastActivityRecordedAt = 0;
@@ -2723,7 +2729,6 @@
       refreshCurrentRoutesView();
     };
 
-    // 管理者用：消去ログ（ルート・写真）のリアルタイム購読開始・停止
     function startAdminHistorySubscription() {
       stopAdminHistorySubscription();
       renderAdminRouteHistory();
@@ -2850,7 +2855,6 @@
       resetMobileZoomScale();
     };
 
-    // 営業所検索項目（プルダウン・コード／名称テキスト入力）の初期化と双方向同期
     function isLoggedInOfficeMatch(recordOfficeCode, recordOfficeName) {
       if (!loggedInOfficeCode && !loggedInOfficeName) return false;
       const loggedInfo = resolveOfficeInfo(loggedInOfficeCode, loggedInOfficeName);
@@ -3007,7 +3011,7 @@
       resetMobileZoomScale();
     };
 
-    // ==================== シンプルログイン（営業所コード＆パスワード・数字のみ） ====================
+    // ==================== シンプルログイン ====================
     function updateLoginOfficePreview() {
       const codeInput = document.getElementById("loginOfficeCodeInput");
       const previewEl = document.getElementById("loginOfficeNamePreview");
@@ -3235,16 +3239,17 @@
       return sa >= sb ? sa : sb;
     }
 
+    // 日次出発時刻を取得（明示的に保存された日次出発時刻を優先し、未設定時は午前/午後打刻から算出）
     function getFirstDepartureForDay(driverName, dateStr, departuresMap = appState.slotDepartures) {
       if (!driverName || !dateStr) return "";
       const map = departuresMap || {};
       const dayKey = makeDayDepartureKey(driverName, dateStr);
+      const explicitDay = normalizeHhmmTime(map[dayKey] || "");
+      if (explicitDay) return explicitDay;
+
       const amKey = makeSlotKey(driverName, dateStr, "AM");
       const pmKey = makeSlotKey(driverName, dateStr, "PM");
-      return pickEarlierHhmm(
-        pickEarlierHhmm(map[dayKey] || "", map[amKey] || ""),
-        map[pmKey] || ""
-      );
+      return pickEarlierHhmm(normalizeHhmmTime(map[amKey] || ""), normalizeHhmmTime(map[pmKey] || ""));
     }
 
     function getLastCompletionForDay(driverName, dateStr, stateObj = appState) {
@@ -4659,14 +4664,19 @@
     }
 
     function renderSlotHeaderInfo() {
-      const depLabel = document.getElementById("slotDepartureLabel");
+      const depInput = document.getElementById("departureTimeInput");
+      const btnDepNow = document.getElementById("btnDepartureNowStamp");
       const btnClearDep = document.getElementById("btnClearDeparture");
       const startInput = document.getElementById("meterStartInput");
       const endInput = document.getElementById("meterEndInput");
       const diffDisplay = document.getElementById("meterDiffDisplay");
 
       if (!appState.driverName) {
-        if (depLabel) depLabel.textContent = "出発時間: --:--";
+        if (depInput) {
+          depInput.disabled = true;
+          if (document.activeElement !== depInput) depInput.value = "";
+        }
+        if (btnDepNow) btnDepNow.disabled = true;
         if (btnClearDep) btnClearDep.classList.add("hidden");
         if (startInput) { startInput.value = ""; startInput.disabled = true; }
         if (endInput) { endInput.value = ""; endInput.disabled = true; }
@@ -4676,9 +4686,13 @@
       }
 
       const firstDep = getFirstDepartureForDay(appState.driverName, appState.selectedDate, appState.slotDepartures);
-      if (depLabel) {
-        depLabel.textContent = `出発時間: ${firstDep || "--:--"}`;
+      if (depInput) {
+        depInput.disabled = false;
+        if (document.activeElement !== depInput) {
+          depInput.value = normalizeHhmmTime(firstDep || "");
+        }
       }
+      if (btnDepNow) btnDepNow.disabled = false;
       if (btnClearDep) {
         btnClearDep.classList.toggle("hidden", !firstDep);
       }
@@ -4707,6 +4721,49 @@
       } else {
         diffDisplay.textContent = "-- km";
       }
+    }
+
+    // 出発時刻の直接修正・反映処理
+    function applyDepartureTimeChange(rawTimeInput, notifyWhenCleared = true) {
+      if (!appState.driverName) {
+        showPasteToast("⚠️ 先に担当者を選択してください");
+        return false;
+      }
+      const trimmed = String(rawTimeInput ?? "").trim();
+      const normalized = normalizeHhmmTime(trimmed);
+
+      if (trimmed && !normalized) {
+        showPasteToast("⚠️ 出発時間は HH:MM 形式で入力してください");
+        return false;
+      }
+
+      const dayDepKey = makeDayDepartureKey(appState.driverName, appState.selectedDate);
+      const amKey = makeSlotKey(appState.driverName, appState.selectedDate, "AM");
+      const pmKey = makeSlotKey(appState.driverName, appState.selectedDate, "PM");
+
+      if (normalized) {
+        appState.slotDepartures[dayDepKey] = normalized;
+        // 既存のスロット個別打刻が修正後の時刻より遅い場合は揃えて、再算出時に巻き戻らないようにする
+        if (appState.slotDepartures[amKey] && normalizeHhmmTime(appState.slotDepartures[amKey]) > normalized) {
+          appState.slotDepartures[amKey] = normalized;
+        }
+        if (appState.slotDepartures[pmKey] && normalizeHhmmTime(appState.slotDepartures[pmKey]) > normalized) {
+          appState.slotDepartures[pmKey] = normalized;
+        }
+        renderSlotHeaderInfo();
+        persistData();
+        showPasteToast(`🚀 出発時間を ${normalized} に修正しました`);
+      } else {
+        delete appState.slotDepartures[dayDepKey];
+        delete appState.slotDepartures[amKey];
+        delete appState.slotDepartures[pmKey];
+        renderSlotHeaderInfo();
+        persistData();
+        if (notifyWhenCleared) {
+          showPasteToast("↩️ 出発時間をクリアしました");
+        }
+      }
+      return true;
     }
 
     window.recordMeterEndComplete = function() {
@@ -4740,6 +4797,7 @@
       showPasteToast(`✅ 最後の完了(${stampedAt})を記録しました`);
     };
 
+    // 現在時刻で出発時間を打刻する（修正も可能）
     window.recordDepartureNow = function() {
       if (!appState.driverName) {
         showPasteToast("⚠️ 先に担当者を選択してください");
@@ -4748,11 +4806,11 @@
       const dayDepKey = makeDayDepartureKey(appState.driverName, appState.selectedDate);
       const nowTime = getJapanNowHHMM();
       const existingFirst = getFirstDepartureForDay(appState.driverName, appState.selectedDate, appState.slotDepartures);
-      const firstDep = pickEarlierHhmm(existingFirst, nowTime);
+      const firstDep = existingFirst ? pickEarlierHhmm(existingFirst, nowTime) : nowTime;
       appState.slotDepartures[dayDepKey] = firstDep;
       renderSlotHeaderInfo();
       persistData();
-      showPasteToast(`🚀 最初の出発(${firstDep})を記録しました`);
+      showPasteToast(`🚀 出発時間(${firstDep})を打刻しました（時間タップで修正可）`);
     };
 
     window.clearMeterEndComplete = function() {
@@ -4780,15 +4838,7 @@
 
     window.clearDepartureTime = function() {
       if (!appState.driverName) return;
-      const dayDepKey = makeDayDepartureKey(appState.driverName, appState.selectedDate);
-      const amKey = makeSlotKey(appState.driverName, appState.selectedDate, "AM");
-      const pmKey = makeSlotKey(appState.driverName, appState.selectedDate, "PM");
-      delete appState.slotDepartures[dayDepKey];
-      delete appState.slotDepartures[amKey];
-      delete appState.slotDepartures[pmKey];
-      renderSlotHeaderInfo();
-      persistData();
-      showPasteToast("↩️ 最初の出発時刻を取り消しました");
+      applyDepartureTimeChange("", true);
     };
 
     function updateProgressBar() {
@@ -5436,7 +5486,6 @@
       });
     }
 
-    // 未完了を先頭側、完了済みを末尾側へ整理し、完了解除時は記録した元の位置へ戻す
     function reorderItemsForCompletion(items, itemId, markCompleted, markDropOff = false) {
       const list = Array.isArray(items) ? [...items] : [];
       const currentIdx = list.findIndex(i => String(i.id) === String(itemId));
@@ -6278,7 +6327,7 @@
 
         const currentTarget = allItems.find(x => !x.completed);
         const lastCompleted = [...doneItems].reverse()[0];
-        const firstDepTime = pickEarlierHhmm(pickEarlierHhmm(rec.firstDeparture || "", rec.amDep || ""), rec.pmDep || "");
+        const firstDepTime = normalizeHhmmTime(rec.firstDeparture || "") || pickEarlierHhmm(normalizeHhmmTime(rec.amDep || ""), normalizeHhmmTime(rec.pmDep || ""));
         let lastDoneTime = String(rec.lastCompletion || rec.meter?.completedAt || "").trim();
         doneItems.forEach(x => {
           if (x && x.completedAt) lastDoneTime = pickLaterHhmm(lastDoneTime, x.completedAt);
@@ -7015,7 +7064,6 @@
       }));
     }
 
-    // 日報表示・PDF出力用に、完了済み行先を完了時刻順（HH:MM昇順）に並べる
     function sortReportEntriesByCompletionTime(entries) {
       const parseTimeMinutes = (t) => {
         const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
@@ -7966,6 +8014,7 @@
       const btnSlotPM = document.getElementById("btnSlotPM");
       const driverSelect = document.getElementById("driverSelect");
       const searchInput = document.getElementById("searchInput");
+      const departureTimeInput = document.getElementById("departureTimeInput");
       const meterStart = document.getElementById("meterStartInput");
       const meterEnd = document.getElementById("meterEndInput");
       const routesDatePicker = document.getElementById("routesDatePicker");
@@ -7983,6 +8032,20 @@
       const masterAddrInput = document.getElementById("masterAddrInput");
       const loginOfficeCodeInput = document.getElementById("loginOfficeCodeInput");
       const loginPasswordInput = document.getElementById("loginPasswordInput");
+
+      if (departureTimeInput) {
+        departureTimeInput.addEventListener("change", (e) => {
+          applyDepartureTimeChange(e.target.value, true);
+        });
+        departureTimeInput.addEventListener("keydown", (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            applyDepartureTimeChange(departureTimeInput.value, true);
+            departureTimeInput.blur();
+          }
+        });
+      }
 
       if (quickCompletionTimeInput) {
         quickCompletionTimeInput.addEventListener("keydown", (e) => {
@@ -8306,7 +8369,6 @@
         resetMobileZoomScale();
       });
 
-      // 全フォーム要素にズーム防止ガードを適用
       bindZoomPreventionToInputs(document);
       bindInactivityLogoutListeners();
     }
