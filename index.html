@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <!-- 入力時自動ズーム防止のため viewport を設定 -->
+  <!-- 入力時自動ズーム防止および縦画面固定（portrait）基準の viewport を設定 -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>配送日報・ルート管理アプリ</title>
   <!-- Tailwind CSS CDN -->
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&display=swap" rel="stylesheet">
   <style>
-    /* ベーススタイル・モバイル操作最適化 */
+    /* ベーススタイル・モバイル操作最適化・縦画面固定レイアウト */
     * {
       -webkit-tap-highlight-color: transparent;
       box-sizing: border-box;
@@ -50,21 +50,11 @@
         font-size: clamp(14.5px, 3.7vw, 16px);
       }
     }
+    /* 横向きに傾けた際も縦画面案内を出さず、縦画面比率のレイアウト枠に固定して表示 */
     @media screen and (orientation: landscape) and (max-height: 540px) {
-      body::before {
-        content: "📱 縦画面でご利用ください";
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        background-color: #0f172a;
-        color: #ffffff;
-        font-size: 15px;
-        font-weight: 900;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 20px;
+      body {
+        padding-left: max(12px, calc((100vw - 440px) / 2)) !important;
+        padding-right: max(12px, calc((100vw - 440px) / 2)) !important;
       }
     }
     .modal-backdrop {
@@ -1952,23 +1942,26 @@
       });
     }
 
-    // 画面幅に応じた自動スケール／レイアウト最適化
+    // 画面幅に応じた自動スケール／レイアウト最適化（縦画面固定基準）
     function applyResponsiveScreenScale() {
       const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+      const vh = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
+      const isLandscapeCompact = vw > vh && vh <= 540;
       const mainEl = document.getElementById("mainAppContainer");
       const isRoutesOrPhotos =
         !document.getElementById("everyoneRoutesSection")?.classList.contains("hidden") ||
         !document.getElementById("photoSearchSection")?.classList.contains("hidden");
 
       if (mainEl && !isRoutesOrPhotos) {
-        mainEl.style.maxWidth = vw <= 380 ? "100%" : "28rem";
+        mainEl.style.maxWidth = (vw <= 380 || isLandscapeCompact) ? "100%" : "28rem";
       }
 
       document.body.classList.toggle("is-compact-phone", vw <= 375);
       document.body.classList.toggle("is-wide-phone", vw >= 414 && vw < 768);
+      document.body.classList.toggle("is-portrait-locked", true);
     }
 
-    // 画面の縦向きロック
+    // 画面の縦向きロック（対応ブラウザでは縦固定、非対応でも案内表示は行わない）
     function lockPortraitOrientation() {
       try {
         if (screen.orientation && typeof screen.orientation.lock === "function") {
@@ -4743,7 +4736,6 @@
 
       if (normalized) {
         appState.slotDepartures[dayDepKey] = normalized;
-        // 既存のスロット個別打刻が修正後の時刻より遅い場合は揃えて、再算出時に巻き戻らないようにする
         if (appState.slotDepartures[amKey] && normalizeHhmmTime(appState.slotDepartures[amKey]) > normalized) {
           appState.slotDepartures[amKey] = normalized;
         }
