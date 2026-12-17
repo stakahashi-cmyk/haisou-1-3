@@ -5725,7 +5725,55 @@
         reader.readAsDataURL(file);
       });
     }
+const UPLOAD_URL_ENDPOINT = "https://haisou-shashin-240860900681.europe-west1.run.app";
 
+function dataUrlToBlob(dataUrl) {
+  const [header, base64] = String(dataUrl || "").split(",");
+  if (!base64) return null;
+  const mimeMatch = header.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+async function uploadPhotoToCloudStorage(fileOrDataUrl, fileName) {
+  const blob =
+    typeof fileOrDataUrl === "string" && fileOrDataUrl.startsWith("data:")
+      ? dataUrlToBlob(fileOrDataUrl)
+      : fileOrDataUrl;
+  if (!blob) {
+    throw new Error("送信する画像データが空です");
+  }
+
+  const contentType = blob.type || "image/jpeg";
+  const safeName = fileName || `photo_${Date.now()}.jpg`;
+
+  const res = await fetch(UPLOAD_URL_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileName: safeName, contentType }),
+  });
+  if (!res.ok) {
+    throw new Error("署名付きURLの取得に失敗しました");
+  }
+  const { uploadUrl, objectUrl, objectPath } = await res.json();
+
+  const putRes = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: blob,
+  });
+  if (!putRes.ok) {
+    throw new Error("Cloud Storage へのアップロードに失敗しました");
+  }
+
+  return { uploadUrl, objectUrl, objectPath };
+}
     async function handleSelectedPhotoFiles(fileList) {
       if (!pendingPhotoAction || !fileList || fileList.length === 0) return;
       const { itemId, markDropOff } = pendingPhotoAction;
@@ -5741,9 +5789,24 @@
       for (const file of Array.from(fileList)) {
         try {
           const dataUrl = await compressImageFile(file, 1000, 0.68);
+          const photoId = `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const safeDriver = String(appState.driverName || "未設定").replace(/[\\/:*?"<>|]/g, "_");
+          const safeDate = appState.selectedDate || getJapanTodayString();
+          const objectPath = `deliveries/${safeDate}/${appState.timeSlot}/${safeDriver}/${item.id}/${photoId}.jpg`;
+
+          let cloudUrl = "";
+          try {
+            const uploaded = await uploadPhotoToCloudStorage(dataUrl, objectPath);
+            cloudUrl = uploaded.objectUrl || "";
+          } catch (uploadErr) {
+            console.warn("Cloud Storage upload warning:", uploadErr);
+          }
+
           existing.push({
-            id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            id: photoId,
             dataUrl,
+            cloudUrl,
+            objectPath,
             createdAt: new Date().toISOString()
           });
         } catch (err) {
