@@ -1997,6 +1997,7 @@
     let editingItemId = null;
     let editingCompletionTimeItemId = null;
     let pendingPhotoAction = null;
+    let recentSelectedPhotoItemIds = new Map();
     let pendingPhotoDeleteTarget = null;
 
     // クラウド＆リアルタイム閲覧状態
@@ -5547,10 +5548,34 @@
       showPasteToast(nextCompleted ? "✅ 完了にして次の行先を先頭に移動しました" : "↩️ 完了を解除して元の位置に戻しました");
     };
 
+    function hasItemAnyPhoto(item, dateStr = appState.selectedDate, slot = appState.timeSlot, driverName = appState.driverName) {
+      if (!item) return false;
+      const localPhotos = normalizeItemPhotos(item);
+      if (localPhotos.length > 0) return true;
+      if (Number(item.photoCount || 0) > 0) return true;
+
+      const itemKey = `${dateStr}::${slot}::${driverName}::${String(item.id)}`;
+      const recentTs = recentSelectedPhotoItemIds.get(itemKey);
+      if (recentTs && Date.now() - recentTs < 30000) return true;
+
+      const matchedCloud = (cloudPhotoRecords || []).some(rec => {
+        if (!rec || !rec.dataUrl) return false;
+        if (dateStr && rec.date && rec.date !== dateStr) return false;
+        if (slot && rec.slot && rec.slot !== slot) return false;
+        if (driverName && rec.driver && rec.driver !== driverName) return false;
+        if (item.id && rec.itemId && String(rec.itemId) === String(item.id)) return true;
+        return false;
+      });
+      return matchedCloud;
+    }
+
     window.toggleDropOffComplete = async function(itemId) {
       const items = getCurrentSlotItems();
       const item = items.find(i => String(i.id) === String(itemId));
       if (!item) return;
+
+      const hadPhotoBefore = hasItemAnyPhoto(item, appState.selectedDate, appState.timeSlot, appState.driverName);
+      const pendingForSameItem = pendingPhotoAction && String(pendingPhotoAction.itemId) === String(itemId);
 
       const updatedItems = reorderItemsForCompletion(items, itemId, true, true);
       setCurrentSlotItems(updatedItems);
@@ -5575,7 +5600,8 @@
       }
       persistData();
 
-      if (!latestItem || normalizeItemPhotos(latestItem).length === 0) {
+      const hasPhotoAfter = hadPhotoBefore || (latestItem && hasItemAnyPhoto(latestItem, appState.selectedDate, appState.timeSlot, appState.driverName));
+      if (!hasPhotoAfter && !pendingForSameItem) {
         triggerCameraForItem(itemId, true);
       } else {
         showPasteToast("📦 置き配完了にして次の行先を先頭に移動しました");
@@ -5677,7 +5703,7 @@
 
     // ==================== 画像圧縮＆写真追加 ====================
     window.triggerCameraForItem = function(itemId, markDropOff = false) {
-      pendingPhotoAction = { itemId: String(itemId), markDropOff };
+      pendingPhotoAction = { itemId: String(itemId), markDropOff, source: "camera" };
       const cam = document.getElementById("hiddenCameraInput");
       if (cam) {
         cam.value = "";
@@ -5686,7 +5712,7 @@
     };
 
     window.triggerAlbumForItem = function(itemId) {
-      pendingPhotoAction = { itemId: String(itemId), markDropOff: false };
+      pendingPhotoAction = { itemId: String(itemId), markDropOff: false, source: "album" };
       const alb = document.getElementById("hiddenAlbumInput");
       if (alb) {
         alb.value = "";
@@ -5775,7 +5801,10 @@ async function uploadPhotoToCloudStorage(fileOrDataUrl, fileName) {
   return { uploadUrl, objectUrl, objectPath };
 }
     async function handleSelectedPhotoFiles(fileList) {
-      if (!pendingPhotoAction || !fileList || fileList.length === 0) return;
+      if (!pendingPhotoAction || !fileList || fileList.length === 0) {
+        pendingPhotoAction = null;
+        return;
+      }
       const { itemId, markDropOff } = pendingPhotoAction;
       pendingPhotoAction = null;
 
@@ -5816,6 +5845,8 @@ async function uploadPhotoToCloudStorage(fileOrDataUrl, fileName) {
 
       item.photos = existing;
       item.photoCount = existing.length;
+      const itemKey = `${appState.selectedDate}::${appState.timeSlot}::${appState.driverName}::${String(item.id)}`;
+      recentSelectedPhotoItemIds.set(itemKey, Date.now());
       if (markDropOff) {
         const reordered = reorderItemsForCompletion(getCurrentSlotItems(), item.id, true, true);
         setCurrentSlotItems(reordered);
@@ -7100,23 +7131,39 @@ async function uploadPhotoToCloudStorage(fileOrDataUrl, fileName) {
 
     function getItemPhotosForReport(item, dateStr, slot, driverName) {
       const localPhotos = normalizeItemPhotos(item);
-      if (localPhotos.length > 0) return localPhotos;
+      const photoMap = new Map();
 
-      const matchedCloud = (cloudPhotoRecords || []).filter(rec => {
-        if (!rec || !rec.dataUrl) return false;
-        if (dateStr && rec.date && rec.date !== dateStr) return false;
-        if (slot && rec.slot && rec.slot !== slot) return false;
-        if (driverName && rec.driver && rec.driver !== driverName) return false;
-        if (item.id && rec.itemId && String(rec.itemId) === String(item.id)) return true;
-        if (item.name && rec.name && rec.name === item.name && (!item.completedAt || !rec.completedAt || item.completedAt === rec.completedAt)) return true;
-        return false;
+      localPhotos.forEach((p, idx) => {
+        if (!p || !p.dataUrl) return;
+        const key = String(p.id || `${item.id}_loc_${idx}`);
+        photoMap.set(key, p);
       });
 
-      return matchedCloud.map((rec, idx) => ({
-        id: rec.photoId || `${item.id}_cld_${idx}`,
-        dataUrl: rec.dataUrl,
-        createdAt: rec.createdAt || ""
-      }));
+      const targetItemId = item && item.id !== undefined ? String(item.id) : "";
+      const targetNameNorm = normalizeSearchText(item && item.name ? item.name : "");
+
+      (cloudPhotoRecords || []).forEach((rec, idx) => {
+        if (!rec || !rec.dataUrl) return;
+        if (dateStr && rec.date && rec.date !== dateStr) return;
+        if (driverName && rec.driver && rec.driver !== driverName) return;
+
+        const sameItemId = targetItemId && rec.itemId && String(rec.itemId) === targetItemId;
+        const sameName = targetNameNorm && rec.name && normalizeSearchText(rec.name) === targetNameNorm;
+        const sameSlot = !slot || !rec.slot || rec.slot === slot;
+
+        if (sameItemId || (sameName && sameSlot)) {
+          const key = String(rec.photoId || rec.docId || `${item.id}_cld_${idx}`);
+          if (!photoMap.has(key)) {
+            photoMap.set(key, {
+              id: key,
+              dataUrl: rec.dataUrl,
+              createdAt: rec.createdAt || ""
+            });
+          }
+        }
+      });
+
+      return Array.from(photoMap.values());
     }
 
     function sortReportEntriesByCompletionTime(entries) {
@@ -8812,6 +8859,27 @@ async function uploadPhotoToCloudStorage(fileOrDataUrl, fileName) {
               return list;
             } catch (e) {
               markCloudDegraded(e);
+              return [];
+            }
+          },
+          fetchPhotosByDate: async (targetDate) => {
+            if (!currentUser || !db || !cloudAvailable || !targetDate) return [];
+            try {
+              const colRef = collection(db, "artifacts", appId, "public", "data", "delivery_photos");
+              const q = query(colRef, where("date", "==", targetDate));
+              const snap = await getDocs(q);
+              const list = [];
+              snap.forEach(d => {
+                const data = d.data();
+                if (data && data.dataUrl) list.push(data);
+              });
+              return list;
+            } catch (e) {
+              markCloudDegraded(e);
+              if (window.LiveSync && typeof window.LiveSync.fetchAllPhotos === "function") {
+                const all = await window.LiveSync.fetchAllPhotos();
+                return (all || []).filter(r => !r.date || r.date === targetDate);
+              }
               return [];
             }
           },
