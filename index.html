@@ -333,6 +333,11 @@
     let externalPhotoSource = null;
     let cloudPhotoRecords = [];
     let currentPhotoResultsCache = [];
+    let sharedViewPhotoCache = [];
+    let sharedViewFilterDate = "";
+    let sharedViewFilterQuery = "";
+    let sharedViewFilterSlot = "ALL";
+    let sharedViewFilterType = "ALL";
     let customerMasterLookup = new Map();
     let lastAutoFilledExtDestName = "";
 
@@ -453,6 +458,14 @@
 
     function isExternalDropoffHashMode() {
       return !!(window.location.hash && window.location.hash.startsWith("#dropoff"));
+    }
+
+    function isSharedViewHashMode() {
+      return !!(window.location.hash && window.location.hash.startsWith("#view"));
+    }
+
+    function getPhotoSrc(record) {
+      return record?.dataUrl || record?.cloudUrl || "";
     }
 
     function safeSetLocationHash(nextHash) {
@@ -735,7 +748,7 @@
       listEl.innerHTML = photos.map(p => `
         <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col">
           <div class="relative aspect-video w-full bg-slate-200">
-            <img src="${p.dataUrl}" alt="${escapeHtml(p.name || "置き配写真")}" class="w-full h-full object-cover">
+            <img src="${escapeHtml(getPhotoSrc(p))}" alt="${escapeHtml(p.name || "置き配写真")}" class="w-full h-full object-cover">
           </div>
           <div class="p-2 flex items-center justify-between gap-1.5">
             <div class="min-w-0">
@@ -761,6 +774,9 @@
       if (!document.getElementById("photoSearchSection")?.classList.contains("hidden")) {
         renderPhotoSearchResults();
       }
+      if (isSharedViewHashMode()) {
+        renderSharedViewScreen();
+      }
       showPasteToast("🗑️ 写真を削除しました");
     };
 
@@ -779,6 +795,9 @@
       renderExternalRegisteredPhotos();
       if (!document.getElementById("photoSearchSection")?.classList.contains("hidden")) {
         renderPhotoSearchResults();
+      }
+      if (isSharedViewHashMode()) {
+        renderSharedViewScreen();
       }
       showPasteToast(`🗑️ ${target.docIds.length}枚の写真を削除しました`);
     };
@@ -860,6 +879,165 @@
       }
     };
 
+    function getSharedViewParamsFromHash() {
+      const raw = String(window.location.hash || "").replace(/^#view/, "").replace(/^\?/, "");
+      const params = new URLSearchParams(raw);
+      const slotRaw = (params.get("slot") || "ALL").toUpperCase();
+      return {
+        date: (params.get("date") || "").trim(),
+        slot: slotRaw === "AM" || slotRaw === "PM" ? slotRaw : "ALL",
+        q: (params.get("q") || "").trim()
+      };
+    }
+
+    function initSharedViewFiltersFromHash() {
+      const params = getSharedViewParamsFromHash();
+      if (params.date) sharedViewFilterDate = params.date;
+      else if (!sharedViewFilterDate) sharedViewFilterDate = getJapanTodayString();
+      sharedViewFilterSlot = params.slot || "ALL";
+      if (params.q) sharedViewFilterQuery = params.q;
+    }
+
+    function renderSharedViewScreen() {
+      const container = document.getElementById("sharedViewContainer");
+      if (!container) return;
+
+      const allPhotos = Array.isArray(cloudPhotoRecords) ? cloudPhotoRecords : [];
+      const extCount = allPhotos.filter(p => p?.sourceType === "external_dropoff").length;
+      const internalCount = allPhotos.length - extCount;
+
+      const filtered = allPhotos.filter(p => {
+        if (!getPhotoSrc(p)) return false;
+        if (sharedViewFilterDate && p.date !== sharedViewFilterDate) return false;
+        if (sharedViewFilterSlot !== "ALL" && (p.slot || "AM") !== sharedViewFilterSlot) return false;
+        if (sharedViewFilterType === "EXTERNAL" && p.sourceType !== "external_dropoff") return false;
+        if (sharedViewFilterType === "INTERNAL" && p.sourceType === "external_dropoff") return false;
+        if (!sharedViewFilterQuery) return true;
+        const q = normalizeSearchText(sharedViewFilterQuery);
+        return [p.displayCode, p.code, p.name, p.memo, p.driver, p.officeName, p.partnerName]
+          .some(v => normalizeSearchText(v).includes(q));
+      }).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+
+      sharedViewPhotoCache = filtered;
+
+      container.innerHTML = `
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
+          <div class="flex items-start justify-between gap-2 flex-wrap border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">👀</span>
+              <div>
+                <h1 class="font-black text-base text-slate-900">配送写真・置き配閲覧ビュー（#view）</h1>
+                <p class="text-xs text-slate-500">共有リンク用の閲覧専用画面です（自社写真 ${internalCount}枚 / 外部置き配 ${extCount}枚）</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="enterExternalDropoffMode()" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold">
+                📦 外部写真登録
+              </button>
+              <button type="button" onclick="exitSharedViewMode()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold">
+                🔐 社員ログイン
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input type="date" id="sharedViewDateInput" value="${escapeHtml(sharedViewFilterDate)}" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
+            <select id="sharedViewSlotSelect" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
+              <option value="ALL" ${sharedViewFilterSlot === "ALL" ? "selected" : ""}>全便（午前・午後）</option>
+              <option value="AM" ${sharedViewFilterSlot === "AM" ? "selected" : ""}>午前便</option>
+              <option value="PM" ${sharedViewFilterSlot === "PM" ? "selected" : ""}>午後便</option>
+            </select>
+            <select id="sharedViewTypeSelect" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
+              <option value="ALL" ${sharedViewFilterType === "ALL" ? "selected" : ""}>すべて（自社＋外部）</option>
+              <option value="EXTERNAL" ${sharedViewFilterType === "EXTERNAL" ? "selected" : ""}>外部置き配のみ</option>
+              <option value="INTERNAL" ${sharedViewFilterType === "INTERNAL" ? "selected" : ""}>自社写真のみ</option>
+            </select>
+            <input type="text" id="sharedViewQueryInput" value="${escapeHtml(sharedViewFilterQuery)}" oninput="updateSharedViewFilters()" placeholder="コード・得意先・メモ検索" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800">
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-xs text-slate-500 px-0.5 flex-wrap">
+            <span class="font-bold text-slate-700">表示件数: ${filtered.length}枚</span>
+            <button type="button" onclick="resetSharedViewFilters()" class="text-blue-600 hover:underline font-bold">
+              全日付を表示（日付絞り込み解除）
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          ${filtered.length ? filtered.map((p, idx) => {
+            const isExt = p.sourceType === "external_dropoff";
+            const src = getPhotoSrc(p);
+            const label = p.officeName || p.partnerName || p.driver || "担当者不明";
+            return `
+              <button type="button" onclick="openSharedViewPhotoPreview(${idx})" class="bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-200 text-left flex flex-col hover:border-blue-300 transition-all">
+                <div class="relative aspect-square w-full bg-slate-100">
+                  <img src="${escapeHtml(src)}" alt="${escapeHtml(p.name || "配達写真")}" loading="lazy" class="w-full h-full object-cover">
+                  <span class="absolute top-2 left-2 text-[10px] font-black ${isExt ? "bg-rose-600" : "bg-amber-500"} text-white px-2 py-0.5 rounded-full shadow-sm">
+                    ${isExt ? "外部置き配" : "📦 置き配"}
+                  </span>
+                  <span class="absolute bottom-2 right-2 text-[10px] font-bold bg-slate-900/75 text-white px-1.5 py-0.5 rounded-md">
+                    ${p.slot === "PM" ? "午後" : "午前"}
+                  </span>
+                </div>
+                <div class="p-2.5 flex flex-col gap-1">
+                  <div class="text-[10px] font-bold text-slate-500 truncate">${escapeHtml(p.date || "")} / ${escapeHtml(label)}</div>
+                  <div class="font-bold text-xs text-slate-900 truncate">
+                    ${p.displayCode ? `<span class="font-mono text-slate-500 mr-1">[${escapeHtml(p.displayCode)}]</span>` : ""}${escapeHtml(p.name || "名称未設定")}
+                  </div>
+                  ${p.memo ? `<div class="text-[10px] text-slate-500 truncate">📝 ${escapeHtml(p.memo)}</div>` : ""}
+                </div>
+              </button>
+            `;
+          }).join("") : `
+            <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-slate-200 flex flex-col items-center gap-2">
+              <div class="text-2xl">🖼️</div>
+              <div class="text-xs font-bold text-slate-600">条件に一致する写真がありません</div>
+              <div class="text-[11px] text-slate-400">日付を変更するか、「全日付を表示」を押して確認してください。</div>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    window.updateSharedViewFilters = function() {
+      sharedViewFilterDate = document.getElementById("sharedViewDateInput")?.value || "";
+      sharedViewFilterSlot = document.getElementById("sharedViewSlotSelect")?.value || "ALL";
+      sharedViewFilterType = document.getElementById("sharedViewTypeSelect")?.value || "ALL";
+      sharedViewFilterQuery = document.getElementById("sharedViewQueryInput")?.value || "";
+      renderSharedViewScreen();
+    };
+
+    window.resetSharedViewFilters = function() {
+      sharedViewFilterDate = "";
+      sharedViewFilterSlot = "ALL";
+      sharedViewFilterType = "ALL";
+      sharedViewFilterQuery = "";
+      renderSharedViewScreen();
+    };
+
+    window.openSharedViewPhotoPreview = function(idx) {
+      const p = sharedViewPhotoCache[idx];
+      if (!p) return;
+      const src = getPhotoSrc(p);
+      document.getElementById("previewModalTitle").textContent = `${p.displayCode ? `[${p.displayCode}] ` : ""}${p.name || "配達写真"}`;
+      document.getElementById("previewModalSub").textContent = `${p.date || ""} ${p.slot === "PM" ? "午後" : "午前"} / ${p.officeName || p.partnerName || p.driver || ""}`;
+      document.getElementById("previewModalImg").src = src;
+      const metaParts = [];
+      if (p.memo) metaParts.push(`📝 ${p.memo}`);
+      if (p.completedAt) metaParts.push(`🕒 ${p.completedAt}`);
+      if (p.gps?.lat && p.gps?.lng) metaParts.push(`📍 ${p.gps.lat}, ${p.gps.lng}`);
+      document.getElementById("previewModalMeta").textContent = metaParts.join("  ");
+      document.getElementById("previewModalDownload").href = src;
+      document.getElementById("photoPreviewModal").classList.remove("hidden");
+    };
+
+    window.exitSharedViewMode = function() {
+      if (isSharedViewHashMode()) {
+        safeSetLocationHash("");
+      }
+      applyScreenVisibilityForAuth();
+    };
+
     function applyScreenVisibilityForAuth() {
       const loginEl = document.getElementById("loginScreenContainer");
       const extEl = document.getElementById("externalDropoffContainer");
@@ -876,10 +1054,12 @@
       }
       extEl.classList.add("hidden");
 
-      if (window.location.hash && window.location.hash.startsWith("#view")) {
+      if (isSharedViewHashMode()) {
         loginEl.classList.add("hidden");
         mainEl.classList.add("hidden");
         sharedEl.classList.remove("hidden");
+        initSharedViewFiltersFromHash();
+        renderSharedViewScreen();
         return;
       }
 
@@ -946,6 +1126,7 @@
       const q = normalizeSearchText(document.getElementById("photoSearchQuery")?.value || "");
       const dt = document.getElementById("photoSearchDate")?.value || "";
       const list = (cloudPhotoRecords || []).filter(p => {
+        if (!getPhotoSrc(p)) return false;
         if (dt && p.date !== dt) return false;
         if (!q) return true;
         return [p.displayCode, p.name, p.memo, p.driver, p.officeName, p.partnerName].some(v => normalizeSearchText(v).includes(q));
@@ -960,7 +1141,7 @@
       grid.innerHTML = list.map((p, idx) => `
         <button type="button" onclick="openSearchedPhotoPreview(${idx})" class="bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-200 text-left flex flex-col">
           <div class="relative aspect-square w-full bg-slate-100">
-            <img src="${p.dataUrl}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover">
+            <img src="${escapeHtml(getPhotoSrc(p))}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover">
             <span class="absolute top-2 left-2 text-[10px] font-black ${p.sourceType === "external_dropoff" ? "bg-rose-600" : "bg-amber-500"} text-white px-2 py-0.5 rounded-full">
               ${p.sourceType === "external_dropoff" ? "外部置き配" : "📦 置き配"}
             </span>
@@ -976,11 +1157,12 @@
     window.openSearchedPhotoPreview = function(idx) {
       const p = currentPhotoResultsCache[idx];
       if (!p) return;
+      const src = getPhotoSrc(p);
       document.getElementById("previewModalTitle").textContent = `${p.displayCode ? `[${p.displayCode}] ` : ""}${p.name}`;
       document.getElementById("previewModalSub").textContent = `${p.date} / ${p.officeName || p.driver}`;
-      document.getElementById("previewModalImg").src = p.dataUrl;
+      document.getElementById("previewModalImg").src = src;
       document.getElementById("previewModalMeta").textContent = p.memo ? `📝 ${p.memo}` : "";
-      document.getElementById("previewModalDownload").href = p.dataUrl;
+      document.getElementById("previewModalDownload").href = src;
       document.getElementById("photoPreviewModal").classList.remove("hidden");
     };
 
@@ -1062,11 +1244,14 @@
         };
         onSnapshot(collection(db, "artifacts", appId, "public", "data", "delivery_photos"), (snap) => {
           const arr = [];
-          snap.forEach(d => { const data = d.data(); if (data?.dataUrl) arr.push({ docId: d.id, ...data }); });
+          snap.forEach(d => { const data = d.data(); if (data?.dataUrl || data?.cloudUrl) arr.push({ docId: d.id, ...data }); });
           cloudPhotoRecords = arr;
           renderExternalRegisteredPhotos();
           if (!document.getElementById("photoSearchSection")?.classList.contains("hidden")) {
             renderPhotoSearchResults();
+          }
+          if (window.location.hash && window.location.hash.startsWith("#view")) {
+            renderSharedViewScreen();
           }
         });
         onSnapshot(doc(db, "artifacts", appId, "public", "data", "master_settings", "customers"), (snap) => {
