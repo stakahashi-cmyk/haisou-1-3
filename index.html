@@ -332,12 +332,14 @@
     let externalDraftPhotos = [];
     let externalPhotoSource = null;
     let cloudPhotoRecords = [];
+    let cloudRouteRecords = [];
     let currentPhotoResultsCache = [];
     let sharedViewPhotoCache = [];
     let sharedViewFilterDate = "";
     let sharedViewFilterQuery = "";
     let sharedViewFilterSlot = "ALL";
     let sharedViewFilterType = "ALL";
+    let sharedViewTab = "photos";
     let customerMasterLookup = new Map();
     let lastAutoFilledExtDestName = "";
 
@@ -466,6 +468,31 @@
 
     function getPhotoSrc(record) {
       return record?.dataUrl || record?.cloudUrl || "";
+    }
+
+    function getPhotoSortTimestamp(record) {
+      if (!record || typeof record !== "object") return 0;
+      const candidates = [
+        record.createdAt,
+        record.updatedAt,
+        record.uploadedAt,
+        record.date ? `${record.date}T${record.completedAt || "00:00"}:00` : ""
+      ];
+      for (const raw of candidates) {
+        if (!raw) continue;
+        const ts = Date.parse(String(raw));
+        if (!Number.isNaN(ts)) return ts;
+      }
+      return 0;
+    }
+
+    function comparePhotosNewestFirst(a, b) {
+      const tsDiff = getPhotoSortTimestamp(b) - getPhotoSortTimestamp(a);
+      if (tsDiff !== 0) return tsDiff;
+      const aTime = String(a?.createdAt || a?.updatedAt || "");
+      const bTime = String(b?.createdAt || b?.updatedAt || "");
+      if (aTime !== bTime) return bTime.localeCompare(aTime);
+      return String(b?.docId || b?.photoId || "").localeCompare(String(a?.docId || a?.photoId || ""));
     }
 
     function safeSetLocationHash(nextHash) {
@@ -737,7 +764,7 @@
         const matchDate = !selectedDate || p.date === selectedDate;
         const matchPartner = !selectedPartner || p.partnerName === selectedPartner || p.officeName === `外部:${selectedPartner}`;
         return matchDate && matchPartner;
-      });
+      }).sort(comparePhotosNewestFirst);
 
       if (countEl) countEl.textContent = `${photos.length}枚`;
       if (!photos.length) {
@@ -916,7 +943,7 @@
         const q = normalizeSearchText(sharedViewFilterQuery);
         return [p.displayCode, p.code, p.name, p.memo, p.driver, p.officeName, p.partnerName]
           .some(v => normalizeSearchText(v).includes(q));
-      }).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      }).sort(comparePhotosNewestFirst);
 
       sharedViewPhotoCache = filtered;
 
@@ -931,38 +958,22 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
-              <button type="button" onclick="enterExternalDropoffMode()" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold">
-                📦 外部写真登録
-              </button>
-              <button type="button" onclick="exitSharedViewMode()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold">
-                🔐 社員ログイン
-              </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input type="date" id="sharedViewDateInput" value="${escapeHtml(sharedViewFilterDate)}" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
-            <select id="sharedViewSlotSelect" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
-              <option value="ALL" ${sharedViewFilterSlot === "ALL" ? "selected" : ""}>全便（午前・午後）</option>
-              <option value="AM" ${sharedViewFilterSlot === "AM" ? "selected" : ""}>午前便</option>
-              <option value="PM" ${sharedViewFilterSlot === "PM" ? "selected" : ""}>午後便</option>
-            </select>
-            <select id="sharedViewTypeSelect" onchange="updateSharedViewFilters()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800">
-              <option value="ALL" ${sharedViewFilterType === "ALL" ? "selected" : ""}>すべて（自社＋外部）</option>
-              <option value="EXTERNAL" ${sharedViewFilterType === "EXTERNAL" ? "selected" : ""}>外部置き配のみ</option>
-              <option value="INTERNAL" ${sharedViewFilterType === "INTERNAL" ? "selected" : ""}>自社写真のみ</option>
-            </select>
-            <input type="text" id="sharedViewQueryInput" value="${escapeHtml(sharedViewFilterQuery)}" oninput="updateSharedViewFilters()" placeholder="コード・得意先・メモ検索" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-800">
-          </div>
-
-          <div class="flex items-center justify-between gap-2 text-xs text-slate-500 px-0.5 flex-wrap">
-            <span class="font-bold text-slate-700">表示件数: ${filtered.length}枚</span>
-            <button type="button" onclick="resetSharedViewFilters()" class="text-blue-600 hover:underline font-bold">
-              全日付を表示（日付絞り込み解除）
+            <button type="button" onclick="setSharedViewTab('photos')" class="px-3 py-1.5 rounded-xl text-xs font-black border ${sharedViewTab === 'photos' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'}">
+              📷 写真一覧 (${filtered.length})
+            </button>
+            <button type="button" onclick="setSharedViewTab('routes')" class="px-3 py-1.5 rounded-xl text-xs font-black border ${sharedViewTab === 'routes' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'}">
+              🚚 配送ルート
+            </button>
+            <button type="button" onclick="enterExternalDropoffMode()" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold">
+              📦 外部写真登録
+            </button>
+            <button type="button" onclick="exitSharedViewMode()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold">
+              🔐 社員ログイン
             </button>
           </div>
         </div>
 
+        ${sharedViewTab === "routes" ? renderSharedRoutesCardsHtml(sharedViewFilterDate, sharedViewFilterSlot, sharedViewFilterQuery) : `
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           ${filtered.length ? filtered.map((p, idx) => {
             const isExt = p.sourceType === "external_dropoff";
@@ -996,7 +1007,87 @@
             </div>
           `}
         </div>
+        `}
       `;
+    }
+
+    window.setSharedViewTab = function(tab) {
+      sharedViewTab = tab === "routes" ? "routes" : "photos";
+      renderSharedViewScreen();
+    };
+
+    function getFilteredRouteRecords(dateStr, slotFilter, queryStr) {
+      const q = normalizeSearchText(queryStr || "");
+      const records = Array.isArray(cloudRouteRecords) ? cloudRouteRecords : [];
+      return records.filter(r => {
+        if (!r || typeof r !== "object") return false;
+        if (dateStr && r.date && r.date !== dateStr) return false;
+        const rSlot = (r.slot || "AM").toUpperCase();
+        if (slotFilter && slotFilter !== "ALL" && rSlot !== slotFilter) return false;
+        if (!q) return true;
+        const itemsText = Array.isArray(r.items)
+          ? r.items.map(it => `${it?.code || ""} ${it?.name || ""} ${it?.memo || ""}`).join(" ")
+          : "";
+        return [r.driver, r.officeName, r.officeCode, r.routeName, itemsText]
+          .some(v => normalizeSearchText(v).includes(q));
+      });
+    }
+
+    function renderRouteCardsHtml(routes) {
+      if (!routes.length) {
+        return `
+          <div class="col-span-full bg-white rounded-2xl p-8 text-center border border-slate-200 flex flex-col items-center gap-2">
+            <div class="text-2xl">🚚</div>
+            <div class="text-xs font-bold text-slate-600">該当する配送ルートがありません</div>
+            <div class="text-[11px] text-slate-400">日付や便区分を変更して確認してください。</div>
+          </div>
+        `;
+      }
+      return routes.map(r => {
+        const items = Array.isArray(r.items) ? r.items : [];
+        const completedCount = items.filter(it => !!it?.completed).length;
+        const slotLabel = (r.slot || "AM") === "PM" ? "午後便" : "午前便";
+        return `
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col gap-2.5 min-w-0">
+            <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-bold text-slate-500 truncate">${escapeHtml(r.date || "")} / ${escapeHtml(r.officeName || r.officeCode || "営業所")}</div>
+                <div class="font-black text-sm text-slate-900 truncate">${escapeHtml(r.driver || r.routeName || "担当者未設定")}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <span class="text-[10px] font-black bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">${slotLabel}</span>
+                <span class="text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">${completedCount}/${items.length}</span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              ${items.length ? items.map((it, i) => `
+                <div class="flex items-start justify-between gap-2 text-xs bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
+                  <div class="min-w-0">
+                    <span class="font-mono text-[10px] text-slate-400 mr-1">${i + 1}.</span>
+                    ${it?.code ? `<span class="font-mono text-[10px] text-slate-500 mr-1">[${escapeHtml(it.code)}]</span>` : ""}
+                    <span class="font-bold text-slate-800">${escapeHtml(it?.name || "行先未設定")}</span>
+                    ${it?.memo ? `<div class="text-[10px] text-slate-500 truncate">📝 ${escapeHtml(it.memo)}</div>` : ""}
+                  </div>
+                  <span class="text-[10px] font-bold shrink-0 ${it?.completed ? "text-emerald-600" : "text-slate-400"}">${it?.completed ? "済" : "未"}</span>
+                </div>
+              `).join("") : `<div class="text-[11px] text-slate-400">明細データなし</div>`}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderSharedRoutesCardsHtml(dateStr, slotFilter, queryStr) {
+      const routes = getFilteredRouteRecords(dateStr, slotFilter, queryStr);
+      return `<div class="routes-grid">${renderRouteCardsHtml(routes)}</div>`;
+    }
+
+    function renderEveryoneRoutesGrid() {
+      const grid = document.getElementById("everyoneRoutesGrid");
+      if (!grid) return;
+      const dateStr = document.getElementById("routesDatePicker")?.value || getJapanTodayString();
+      const routes = getFilteredRouteRecords(dateStr, "ALL", "");
+      grid.innerHTML = renderRouteCardsHtml(routes);
     }
 
     window.updateSharedViewFilters = function() {
@@ -1116,6 +1207,7 @@
       } else if (tab === "routes") {
         mainEl.classList.replace("max-w-md", "max-w-6xl");
         secRoutes.classList.remove("hidden");
+        renderEveryoneRoutesGrid();
       } else {
         mainEl.classList.replace("max-w-6xl", "max-w-md");
         secInput.classList.remove("hidden");
@@ -1130,7 +1222,7 @@
         if (dt && p.date !== dt) return false;
         if (!q) return true;
         return [p.displayCode, p.name, p.memo, p.driver, p.officeName, p.partnerName].some(v => normalizeSearchText(v).includes(q));
-      });
+      }).sort(comparePhotosNewestFirst);
       currentPhotoResultsCache = list;
       document.getElementById("photoSearchCountBadge").textContent = `${list.length}枚`;
       const grid = document.getElementById("photoSearchResults");
@@ -1182,6 +1274,8 @@
       const extNameInput = document.getElementById("extDestNameInput");
       const extPartnerInput = document.getElementById("extPartnerNameInput");
       const extDateInput = document.getElementById("extDateInput");
+      const routesDatePicker = document.getElementById("routesDatePicker");
+      if (routesDatePicker) routesDatePicker.addEventListener("change", renderEveryoneRoutesGrid);
       if (extCodeInput) {
         extCodeInput.addEventListener("input", () => lookupExternalCustomerByCode(false));
         extCodeInput.addEventListener("change", () => lookupExternalCustomerByCode(true));
@@ -1257,6 +1351,17 @@
         onSnapshot(doc(db, "artifacts", appId, "public", "data", "master_settings", "customers"), (snap) => {
           if (snap.exists() && typeof window.applyCloudCustomerMaster === "function") {
             window.applyCloudCustomerMaster(snap.data());
+          }
+        });
+        onSnapshot(collection(db, "artifacts", appId, "public", "data", "delivery_routes"), (snap) => {
+          const arr = [];
+          snap.forEach(d => { const data = d.data(); if (data && typeof data === "object") arr.push({ docId: d.id, ...data }); });
+          cloudRouteRecords = arr;
+          if (!document.getElementById("everyoneRoutesSection")?.classList.contains("hidden")) {
+            renderEveryoneRoutesGrid();
+          }
+          if (window.location.hash && window.location.hash.startsWith("#view") && sharedViewTab === "routes") {
+            renderSharedViewScreen();
           }
         });
       } catch (e) {
